@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}Gym check-in{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Gym check-in</h1><p>Scan the QR code at the front desk to clock in. Scan again to clock out.</p></div>
+  {% if current_user.role == 'admin' %}<div class="actions"><a class="btn" href="{{ url_for('pages.kiosk') }}">Open front desk screen</a></div>{% endif %}
+</div>
+
+<div class="grid cols-2" style="align-items:start">
+  <section class="card clock-card">
+    <span class="clock-state" id="state"><i></i><span id="state-text">Loading...</span></span>
+    <div class="timer num" id="timer">--:--</div>
+    <p class="muted" id="since" style="margin:0 0 24px"></p>
+
+    <div id="scanner-wrap" hidden>
+      <div class="scanner"><video id="video" playsinline muted></video></div>
+      <p class="muted" id="scan-hint">Point your camera at the QR code on the front desk screen.</p>
+    </div>
+    <div class="actions" style="justify-content:center">
+      <button class="btn btn-primary btn-lg" id="scan-btn" type="button">Scan QR code</button>
+      <button class="btn btn-lg" id="stop-btn" type="button" hidden>Cancel</button>
+    </div>
+    <details style="margin-top:20px;text-align:left">
+      <summary class="muted" style="cursor:pointer;text-align:center">Camera not working? Paste the link instead</summary>
+      <form id="manual" style="margin-top:12px" novalidate>
+        <div class="field"><label for="code">Link or code from the screen</label><input id="code" name="code" autocomplete="off"></div>
+        <p class="error-text" role="alert"></p>
+        <button class="btn" type="submit">Submit</button>
+      </form>
+    </details>
+  </section>
+
+  <div class="grid">
+    <section class="grid stats" style="grid-template-columns:repeat(3,1fr);margin:0" id="mini-stats"></section>
+    <section class="card">
+      <div class="card-head"><h2>Recent sessions</h2></div>
+      <div class="list" id="history"></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+(() => {
+  const { api, esc, fmtDateTime, fmtTime, fmtMinutes, toast, fmtDay } = FT;
+  let status = null, tickTimer, stream, rafId, busy = false;
+  const $ = (id) => document.getElementById(id);
+
+  function renderStatus(s) {
+    status = s;
+    const active = s.active;
+    $("state").className = "clock-state" + (active ? " in" : "");
+    $("state-text").textContent = active ? "Clocked in" : "Clocked out";
+    $("since").textContent = active ? `Since ${fmtTime(active.checked_in_at)}` : "You are not currently in the gym.";
+    $("scan-btn").textContent = active ? "Scan to clock out" : "Scan to clock in";
+    $("mini-stats").innerHTML = [["Visits", s.month_visits, "this month"], ["Time", fmtMinutes(s.month_minutes), "this month"], ["Average", fmtMinutes(s.avg_minutes), "per session"]]
+      .map(([l, v, sub]) => `<article class="card stat" style="padding:16px"><div class="label">${l}</div><div class="value num" style="font-size:1.5rem">${v}</div><div class="sub">${sub}</div></article>`).join("");
+    clearInterval(tickTimer);
+    tick();
+    if (active) tickTimer = setInterval(tick, 1000);
+  }
+
+  function tick() {
+    if (!status?.active) { $("timer").textContent = "--:--"; return; }
+    const secs = Math.max(0, Math.floor((Date.now() - new Date(status.active.checked_in_at).getTime()) / 1000));
+    const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60;
+    $("timer").textContent = (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+
+  async function loadHistory() {
+    const d = await api("/api/checkin/history?limit=10");
+    $("history").innerHTML = d.sessions.length ? d.sessions.map((s) => `
+      <div class="list-item"><div><strong>${fmtDay(s.checked_in_at.slice(0, 10), { weekday: "short", month: "short", day: "numeric" })}</strong>
+      <div class="meta">${fmtTime(s.checked_in_at)} – ${s.checked_out_at ? fmtTime(s.checked_out_at) : "now"}${s.auto_closed ? " · auto-closed" : ""}</div></div>
+      <span class="num ${s.checked_out_at ? "muted" : ""}" ${s.checked_out_at ? "" : 'style="color:var(--accent)"'}>${fmtMinutes(s.minutes)}</span></div>`).join("")
+      : `<p class="empty">No gym visits yet.</p>`;
+  }
+
+  function extractToken(text) {
+    try { const u = new URL(text); const t = u.searchParams.get("t"); if (t) return t; } catch { /* not a URL */ }
+    return text.trim();
+  }
+
+  async function submit(text) {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await api("/api/checkin/scan", { method: "POST", body: { token: extractToken(text) } });
+      stopScanner();
+      renderStatus(r.status);
+      loadHistory();
+      toast(r.result.action === "clock_in" ? "Clocked in. Have a great session!" : `Clocked out after ${fmtMinutes(r.result.minutes)}.`);
+    } catch (err) {
+      toast(err.message, "error");
+      $("manual").querySelector(".error-text").textContent = err.message;
+      setTimeout(() => (busy = false), 2500);
+      return;
+    }
+    busy = false;
+  }
+
+  async function startScanner() {
+    if (!navigator.mediaDevices?.getUserMedia) { toast("Camera isn't available here. Paste the link instead.", "error"); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    } catch {
+      toast("Camera permission denied. Paste the link instead.", "error");
+      return;
+    }
+    const video = $("video");
+    video.srcObject = stream;
+    await video.play();
+    $("scanner-wrap").hidden = false; $("scan-btn").hidden = true; $("stop-btn").hidden = false;
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const loop = () => {
+      if (video.readyState === video.HAVE_ENOUGH_DATA && !busy) {
+        canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        const code = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+        if (code?.data) submit(code.data);
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+    loop();
+  }
+
+  function stopScanner() {
+    cancelAnimationFrame(rafId);
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    $("scanner-wrap").hidden = true; $("scan-btn").hidden = false; $("stop-btn").hidden = true;
+  }
+
+  $("scan-btn").onclick = startScanner;
+  $("stop-btn").onclick = stopScanner;
+  $("manual").addEventListener("submit", (e) => { e.preventDefault(); const v = $("code").value; if (v.trim()) submit(v); });
+
+  Promise.all([api("/api/checkin/status"), loadHistory()]).then(([s]) => renderStatus(s)).catch((e) => toast(e.message, "error"));
+})();
+</script>
+{% endblock %}

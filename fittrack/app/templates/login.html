@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block bare %}
+<div class="auth-wrap">
+  <section class="auth-hero">
+    <a class="brand" href="/" style="padding:0"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>FitTrack</a>
+    <div>
+      <h1>Train smarter. Track everything.</h1>
+      <ul>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>Log lifts and automatically detect new personal records</li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>Hit your calorie and macro targets every day</li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>Clock in and out of the gym with a single QR scan</li>
+      </ul>
+    </div>
+    <p class="muted" style="margin:0">Fitness management for members and coaches.</p>
+  </section>
+  <section class="auth-form">
+    <form id="login-form" novalidate>
+      <h2>Welcome back</h2>
+      <p class="muted" style="margin:0 0 24px">Sign in to continue your training.</p>
+      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+      <p class="error-text" role="alert"></p>
+      <button class="btn btn-primary btn-lg" style="width:100%" type="submit">Sign in</button>
+      <p class="muted" style="text-align:center">New here? <a href="{{ url_for('pages.register') }}" style="color:var(--accent)">Create an account</a></p>
+      <div class="demo-box">
+        Try the demo account with 10 weeks of history.
+        <button class="btn btn-sm" type="button" id="demo">Use demo member</button>
+        <button class="btn btn-sm" type="button" id="demo-admin">Use staff login</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const form = document.getElementById("login-form");
+  const next = new URLSearchParams(location.search).get("next");
+  const go = () => { location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard"; };
+  FT.bindForm(form, async (data) => {
+    const res = await FT.api("/api/auth/login", { method: "POST", body: data });
+    FT.setCsrf(res.csrf);
+    go();
+  });
+  const fill = (email, pw) => { form.email.value = email; form.password.value = pw; form.requestSubmit(); };
+  document.getElementById("demo").onclick = () => fill("demo@fittrack.local", "demo1234");
+  document.getElementById("demo-admin").onclick = () => fill("admin@fittrack.local", "admin1234");
+</script>
+{% endblock %}

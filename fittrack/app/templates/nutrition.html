@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Nutrition{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Nutrition</h1><p>Track meals against your daily targets.</p></div>
+  <div class="actions">
+    <div class="date-nav">
+      <button class="btn icon-btn" id="prev" type="button" aria-label="Previous day">&lsaquo;</button>
+      <strong id="date-label"></strong>
+      <button class="btn icon-btn" id="next" type="button" aria-label="Next day">&rsaquo;</button>
+    </div>
+    <button class="btn btn-primary" data-open="meal-dialog" type="button">Add food</button>
+  </div>
+</div>
+
+<div class="grid cols-21" style="margin-bottom:16px">
+  <section class="card">
+    <div class="card-head"><h2>Daily totals</h2><span class="muted num" id="kcal-summary"></span></div>
+    <div id="macros"></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Last 7 days</h2></div>
+    <div class="chart-box"><canvas id="week-chart" role="img" aria-label="Calories for the last 7 days"></canvas></div>
+  </section>
+</div>
+
+<section class="card"><div class="card-head"><h2>Meals</h2></div><div id="meals"></div></section>
+
+<dialog id="meal-dialog"><form class="dialog-body" id="meal-form" novalidate>
+  <div class="dialog-head"><h2>Add food</h2><button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">&times;</button></div>
+  <div class="row">
+    <div class="field"><label for="m-type">Meal</label><select id="m-type" name="meal_type"><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option><option value="snack">Snack</option></select></div>
+    <div class="field"><label for="m-serv">Servings</label><input id="m-serv" name="servings" type="number" step="0.1" min="0.1" max="50" value="1" required></div>
+  </div>
+  <div class="field"><label for="food-q">Search foods</label><input id="food-q" type="search" placeholder="Chicken, oats, banana..." autocomplete="off"></div>
+  <div class="food-results" id="food-results" role="listbox" aria-label="Food results"></div>
+  <details id="custom"><summary class="muted" style="cursor:pointer;margin-bottom:12px">Or enter a custom food</summary>
+    <div class="field"><label for="c-name">Name</label><input id="c-name" name="name" maxlength="120"></div>
+    <div class="row">
+      <div class="field"><label for="c-kcal">Calories</label><input id="c-kcal" name="calories" type="number" min="0" max="5000"></div>
+      <div class="field"><label for="c-p">Protein (g)</label><input id="c-p" name="protein" type="number" step="0.1" min="0"></div>
+      <div class="field"><label for="c-c">Carbs (g)</label><input id="c-c" name="carbs" type="number" step="0.1" min="0"></div>
+      <div class="field"><label for="c-f">Fat (g)</label><input id="c-f" name="fat" type="number" step="0.1" min="0"></div>
+    </div>
+  </details>
+  <p class="error-text" role="alert"></p>
+  <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary" type="submit">Add to log</button></div>
+</form></dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const { api, esc, isoDay, fmtDay, bindForm, toast } = FT;
+  let day = isoDay(), chart, selectedFood = null;
+  const MEALS = ["breakfast", "lunch", "dinner", "snack"];
+
+  const shift = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return isoDay(d); };
+
+  async function load() {
+    const d = await api("/api/nutrition?date=" + day);
+    document.getElementById("date-label").textContent = day === isoDay() ? "Today" : fmtDay(day, { weekday: "short", month: "short", day: "numeric" });
+    document.getElementById("next").disabled = day >= isoDay();
+    document.getElementById("kcal-summary").textContent = `${Math.round(d.totals.calories)} / ${d.goals.calories} kcal`;
+
+    const rows = [["Calories", d.totals.calories, d.goals.calories, "kcal", "#c8ff3d"], ["Protein", d.totals.protein, d.goals.protein, "g", "#5eb1ff"],
+      ["Carbs", d.totals.carbs, d.goals.carbs, "g", "#ff9f5a"], ["Fat", d.totals.fat, d.goals.fat, "g", "#ff6b9a"]];
+    document.getElementById("macros").innerHTML = rows.map(([l, v, g, u, c]) => `
+      <div class="macro"><div class="macro-top"><span>${l}</span><span class="num muted"><strong style="color:var(--text)">${Math.round(v)}</strong> / ${g} ${u}</span></div>
+      <div class="bar" style="margin:0" role="progressbar" aria-label="${l}" aria-valuenow="${Math.round(v)}" aria-valuemax="${g}"><i style="width:${Math.min(100, (v / g) * 100)}%;background:${v > g * 1.1 ? "#ff5c5c" : c}"></i></div></div>`).join("");
+
+    document.getElementById("meals").innerHTML = MEALS.map((type) => {
+      const items = d.meals.filter((m) => m.meal_type === type);
+      const total = items.reduce((s, m) => s + m.calories, 0);
+      return `<div class="meal-block"><h3><span>${type}</span><span class="muted num">${total} kcal</span></h3>` + (items.length
+        ? `<div class="list">${items.map((m) => `<div class="list-item"><div><strong>${esc(m.name)}</strong><div class="meta num">${+m.servings} serving${+m.servings === 1 ? "" : "s"} · P ${+m.protein} · C ${+m.carbs} · F ${+m.fat}</div></div>
+            <div style="display:flex;align-items:center;gap:8px"><span class="num">${m.calories} kcal</span><button class="btn btn-ghost btn-sm" data-del="${m.id}" aria-label="Remove ${esc(m.name)}">Remove</button></div></div>`).join("")}</div>`
+        : `<p class="muted" style="margin:0">Nothing logged.</p>`) + "</div>";
+    }).join("");
+
+    chart?.destroy();
+    chart = new Chart(document.getElementById("week-chart"), {
+      type: "bar",
+      data: { labels: d.week.labels.map((l) => fmtDay(l, { weekday: "short" })), datasets: [
+        { data: d.week.values, backgroundColor: d.week.labels.map((l) => (l === day ? "#c8ff3d" : "#3a404c")), borderRadius: 6, maxBarThickness: 30 },
+        { type: "line", data: d.week.labels.map(() => d.goals.calories), borderColor: "#9097a5", borderDash: [5, 5], pointRadius: 0, borderWidth: 1.5 }] },
+      options: { scales: { y: { beginAtZero: true, grid: { color: "#20242c" } }, x: { grid: { display: false } } } },
+    });
+  }
+
+  async function searchFoods(q = "") {
+    const d = await api("/api/nutrition/foods?q=" + encodeURIComponent(q));
+    document.getElementById("food-results").innerHTML = d.foods.length ? d.foods.map((f) => `
+      <button type="button" role="option" data-food='${esc(JSON.stringify({ id: f.id, name: f.name }))}' aria-pressed="false"><span>${esc(f.name)}<br><small class="muted">${esc(f.serving_label)}</small></span>
+      <span class="num muted">${f.calories} kcal<br><small>P${+f.protein} C${+f.carbs} F${+f.fat}</small></span></button>`).join("") : `<p class="empty">No foods found. Use a custom entry below.</p>`;
+  }
+
+  document.getElementById("food-results").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-food]"); if (!b) return;
+    selectedFood = JSON.parse(b.dataset.food);
+    document.querySelectorAll("#food-results button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  });
+  let timer;
+  document.getElementById("food-q").addEventListener("input", (e) => { clearTimeout(timer); timer = setTimeout(() => searchFoods(e.target.value.trim()), 200); });
+  document.querySelector('[data-open="meal-dialog"]').addEventListener("click", () => { selectedFood = null; searchFoods(); });
+
+  bindForm(document.getElementById("meal-form"), async (data) => {
+    const body = { meal_type: data.meal_type, servings: data.servings, logged_on: day };
+    if (selectedFood) body.food_id = selectedFood.id;
+    else Object.assign(body, { name: data.name, calories: data.calories, protein: data.protein, carbs: data.carbs, fat: data.fat });
+    if (!selectedFood && !data.name) throw new Error("Pick a food from the list or enter a custom one.");
+    await api("/api/nutrition/meals", { method: "POST", body });
+    document.getElementById("meal-dialog").close();
+    document.getElementById("meal-form").reset();
+    toast("Food added");
+    load();
+  });
+
+  document.getElementById("meals").addEventListener("click", async (e) => {
+    const id = e.target.closest("[data-del]")?.dataset.del; if (!id) return;
+    await api(`/api/nutrition/meals/${id}`, { method: "DELETE" });
+    load();
+  });
+  document.getElementById("prev").onclick = () => { day = shift(day, -1); load(); };
+  document.getElementById("next").onclick = () => { if (day < isoDay()) { day = shift(day, 1); load(); } };
+
+  load().catch((e) => toast(e.message, "error"));
+})();
+</script>
+{% endblock %}

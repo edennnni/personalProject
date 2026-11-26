@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Exercise library{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Exercise library</h1><p id="count">Loading exercises...</p></div>
+  <div class="actions"><button class="btn btn-primary" data-open="create-dialog" type="button">Add custom exercise</button></div>
+</div>
+
+<div class="toolbar">
+  <label class="sr-only" for="q">Search exercises</label>
+  <input id="q" type="search" placeholder="Search exercises..." autocomplete="off">
+  <label class="sr-only" for="f-equipment">Equipment</label>
+  <select id="f-equipment"><option value="">All equipment</option></select>
+  <label class="sr-only" for="f-difficulty">Difficulty</label>
+  <select id="f-difficulty"><option value="">Any difficulty</option></select>
+</div>
+<div class="chips" id="muscles" role="group" aria-label="Muscle group" style="margin-bottom:20px"></div>
+
+<div class="ex-grid" id="grid"></div>
+
+<dialog id="detail-dialog"><div class="dialog-body" id="detail"></div></dialog>
+
+<dialog id="create-dialog"><form class="dialog-body" id="create-form" novalidate>
+  <div class="dialog-head"><h2>Add custom exercise</h2><button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">&times;</button></div>
+  <div class="field"><label for="c-name">Name</label><input id="c-name" name="name" required maxlength="120"></div>
+  <div class="row">
+    <div class="field"><label for="c-muscle">Muscle group</label><select id="c-muscle" name="muscle_group"></select></div>
+    <div class="field"><label for="c-equip">Equipment</label><select id="c-equip" name="equipment"></select></div>
+    <div class="field"><label for="c-diff">Difficulty</label><select id="c-diff" name="difficulty"></select></div>
+  </div>
+  <div class="field"><label for="c-desc">Description</label><input id="c-desc" name="description" maxlength="500"></div>
+  <div class="field"><label for="c-steps">Steps (one per line)</label><textarea id="c-steps" name="instructions" rows="4"></textarea></div>
+  <p class="error-text" role="alert"></p>
+  <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary" type="submit">Add exercise</button></div>
+</form></dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const { api, esc, bindForm, toast } = FT;
+  const state = { muscle: "", q: "", equipment: "", difficulty: "", list: [], filters: null };
+  const grid = document.getElementById("grid");
+
+  const opts = (el, items, keep) => { el.insertAdjacentHTML("beforeend", items.map((i) => `<option value="${esc(i)}">${esc(i[0].toUpperCase() + i.slice(1))}</option>`).join("")); };
+
+  async function load() {
+    const p = new URLSearchParams();
+    if (state.q) p.set("q", state.q);
+    if (state.muscle) p.set("muscle", state.muscle);
+    if (state.equipment) p.set("equipment", state.equipment);
+    if (state.difficulty) p.set("difficulty", state.difficulty);
+    const d = await api("/api/exercises?" + p);
+    state.list = d.exercises;
+    if (!state.filters) {
+      state.filters = d.filters;
+      opts(document.getElementById("f-equipment"), d.filters.equipment);
+      opts(document.getElementById("f-difficulty"), d.filters.difficulties);
+      ["c-muscle", "c-equip", "c-diff"].forEach((id, i) => opts(document.getElementById(id), [d.filters.muscles, d.filters.equipment, d.filters.difficulties][i]));
+      document.getElementById("muscles").innerHTML = ["All", ...d.filters.muscles].map((m) =>
+        `<button class="chip" type="button" data-muscle="${m === "All" ? "" : m}" aria-pressed="${m === "All"}">${m}</button>`).join("");
+    }
+    render();
+  }
+
+  function render() {
+    document.getElementById("count").textContent = `${state.list.length} exercise${state.list.length === 1 ? "" : "s"}`;
+    grid.innerHTML = state.list.length ? state.list.map((e) => `
+      <button class="card ex-card" type="button" data-id="${e.id}">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><h3>${esc(e.name)}</h3><span class="badge ${e.difficulty}">${e.difficulty}</span></div>
+        <div class="chips"><span class="badge">${esc(e.muscle_group)}</span><span class="badge">${esc(e.equipment)}</span>${e.is_custom ? '<span class="badge">Custom</span>' : ""}</div>
+        <p>${esc(e.description)}</p>
+        ${e.my_best ? `<span class="muted num">Your best est. 1RM: <strong style="color:var(--accent)">${e.my_best} kg</strong></span>` : ""}
+      </button>`).join("") : `<p class="empty" style="grid-column:1/-1">No exercises match your filters.</p>`;
+  }
+
+  function showDetail(id) {
+    const e = state.list.find((x) => x.id === id);
+    if (!e) return;
+    document.getElementById("detail").innerHTML = `
+      <div class="dialog-head"><h2>${esc(e.name)}</h2><button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">&times;</button></div>
+      <div class="chips" style="margin-bottom:12px"><span class="badge">${esc(e.muscle_group)}</span><span class="badge">${esc(e.equipment)}</span><span class="badge ${e.difficulty}">${e.difficulty}</span></div>
+      <p class="muted" style="margin-top:0">${esc(e.description)}</p>
+      ${e.instructions.length ? `<h3 style="font-size:.95rem">How to</h3><ol class="steps">${e.instructions.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}
+      ${e.my_best ? `<p>Your best estimated 1RM: <strong class="num" style="color:var(--accent)">${e.my_best} kg</strong></p>` : ""}
+      <div class="dialog-foot">
+        ${e.is_custom ? `<button class="btn btn-danger" type="button" id="del-ex">Delete</button>` : ""}
+        <a class="btn btn-primary" href="/records?exercise=${e.id}">Log a lift</a>
+      </div>`;
+    document.getElementById("detail-dialog").showModal();
+    document.getElementById("del-ex")?.addEventListener("click", async () => {
+      if (!confirm("Delete this exercise?")) return;
+      try { await api(`/api/exercises/${id}`, { method: "DELETE" }); document.getElementById("detail-dialog").close(); toast("Exercise deleted"); load(); }
+      catch (err) { toast(err.message, "error"); }
+    });
+  }
+
+  grid.addEventListener("click", (e) => { const c = e.target.closest("[data-id]"); if (c) showDetail(+c.dataset.id); });
+  document.getElementById("muscles").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-muscle]"); if (!b) return;
+    state.muscle = b.dataset.muscle;
+    document.querySelectorAll("#muscles .chip").forEach((c) => c.setAttribute("aria-pressed", c === b));
+    load();
+  });
+  let timer;
+  document.getElementById("q").addEventListener("input", (e) => { clearTimeout(timer); timer = setTimeout(() => { state.q = e.target.value.trim(); load(); }, 250); });
+  document.getElementById("f-equipment").addEventListener("change", (e) => { state.equipment = e.target.value; load(); });
+  document.getElementById("f-difficulty").addEventListener("change", (e) => { state.difficulty = e.target.value; load(); });
+
+  bindForm(document.getElementById("create-form"), async (data) => {
+    await api("/api/exercises", { method: "POST", body: data });
+    document.getElementById("create-dialog").close();
+    document.getElementById("create-form").reset();
+    toast("Exercise added");
+    load();
+  });
+
+  load().catch((e) => toast(e.message, "error"));
+})();
+</script>
+{% endblock %}

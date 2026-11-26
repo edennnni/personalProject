@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Create account{% endblock %}
+{% block bare %}
+<div class="auth-wrap">
+  <section class="auth-hero">
+    <a class="brand" href="/" style="padding:0"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span>FitTrack</a>
+    <div>
+      <h1>Your whole fitness life, one dashboard.</h1>
+      <ul>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>A library of 40+ exercises with step-by-step form cues</li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>Charts for volume, bodyweight, calories and attendance</li>
+      </ul>
+    </div>
+    <p class="muted" style="margin:0">Free for gym members.</p>
+  </section>
+  <section class="auth-form">
+    <form id="register-form" novalidate>
+      <h2>Create your account</h2>
+      <p class="muted" style="margin:0 0 24px">Takes less than a minute.</p>
+      <div class="field"><label for="name">Name</label><input id="name" name="name" autocomplete="name" required maxlength="100"></div>
+      <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required><small class="muted">At least 8 characters.</small></div>
+      <p class="error-text" role="alert"></p>
+      <button class="btn btn-primary btn-lg" style="width:100%" type="submit">Create account</button>
+      <p class="muted" style="text-align:center">Already a member? <a href="{{ url_for('pages.login') }}" style="color:var(--accent)">Sign in</a></p>
+    </form>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  FT.bindForm(document.getElementById("register-form"), async (data) => {
+    const res = await FT.api("/api/auth/register", { method: "POST", body: data });
+    FT.setCsrf(res.csrf);
+    location.href = "/dashboard";
+  });
+</script>
+{% endblock %}

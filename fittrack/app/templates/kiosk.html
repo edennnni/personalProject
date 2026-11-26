@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Front desk{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Front desk</h1><p>Display this screen at the entrance. Members scan the code to clock in or out.</p></div>
+  <div class="actions"><button class="btn" id="fullscreen" type="button">Full screen</button></div>
+</div>
+<div class="kiosk">
+  <section class="card">
+    <div class="qr-frame" id="qr" role="img" aria-label="Gym check-in QR code"></div>
+    <div class="countdown">
+      <div class="macro-top"><span class="muted">Code refreshes in</span><strong class="num" id="seconds">--</strong></div>
+      <div class="bar" style="margin:0"><i id="progress" style="width:100%"></i></div>
+    </div>
+    <p class="muted" style="margin:14px 0 0;font-size:.85rem;word-break:break-all" id="link"></p>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Inside right now</h2><span class="badge pr num" id="inside-count">0</span></div>
+    <div class="list" id="inside"></div>
+    <p class="muted" style="margin:16px 0 0" id="today"></p>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const { api, esc, fmtTime, fmtMinutes, toast } = FT;
+  let expiresAt = 0, ttl = 120, timer;
+  const $ = (id) => document.getElementById(id);
+
+  async function refresh() {
+    try {
+      const d = await api("/api/checkin/kiosk");
+      ttl = d.ttl;
+      // Rotate a little before expiry so a scan never races the deadline.
+      expiresAt = Date.now() + (ttl - 15) * 1000;
+      $("qr").innerHTML = d.svg;
+      $("link").textContent = d.url.length > 70 ? d.url.slice(0, 70) + "…" : d.url;
+      $("inside-count").textContent = d.inside.length;
+      $("inside").innerHTML = d.inside.length ? d.inside.map((p) => `<div class="list-item"><strong>${esc(p.name)}</strong><span class="muted num">since ${fmtTime(p.checked_in_at + "Z")}</span></div>`).join("") : `<p class="empty">The gym is empty.</p>`;
+      $("today").textContent = `${d.visits_today} visit${d.visits_today === 1 ? "" : "s"} today`;
+    } catch (e) { toast(e.message, "error"); expiresAt = Date.now() + 10000; }
+  }
+
+  function tick() {
+    const left = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+    $("seconds").textContent = left + "s";
+    $("progress").style.width = Math.min(100, (left / (ttl - 15)) * 100) + "%";
+    if (left === 0) { expiresAt = Date.now() + 5000; refresh(); }
+  }
+
+  $("fullscreen").onclick = () => document.documentElement.requestFullscreen?.();
+  refresh().then(() => { timer = setInterval(tick, 500); });
+  setInterval(() => { if (expiresAt - Date.now() > 20000) api("/api/checkin/kiosk").then((d) => { $("inside-count").textContent = d.inside.length; $("inside").innerHTML = d.inside.map((p) => `<div class="list-item"><strong>${esc(p.name)}</strong><span class="muted num">since ${fmtTime(p.checked_in_at + "Z")}</span></div>`).join("") || `<p class="empty">The gym is empty.</p>`; $("today").textContent = `${d.visits_today} visit${d.visits_today === 1 ? "" : "s"} today`; }).catch(() => {}); }, 20000);
+})();
+</script>
+{% endblock %}

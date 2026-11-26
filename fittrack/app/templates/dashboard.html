@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Hey {{ current_user.name.split(' ')[0] }}</h1>
+    <p id="subtitle">Here&apos;s how your training is going.</p>
+  </div>
+  <div class="actions">
+    <button class="btn" data-open="weight-dialog" type="button">Log weight</button>
+    <button class="btn" data-open="workout-dialog" type="button">Log workout</button>
+    <a class="btn btn-primary" href="{{ url_for('pages.checkin') }}">Gym check-in</a>
+  </div>
+</div>
+
+<section class="grid stats" id="stats" aria-label="Key stats"></section>
+
+<div class="grid cols-21" style="margin-bottom:16px">
+  <section class="card">
+    <div class="card-head"><h2>Training volume</h2><span class="muted">kg lifted per week</span></div>
+    <div class="chart-box"><canvas id="volume-chart" role="img" aria-label="Weekly training volume bar chart"></canvas></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Today&apos;s macros</h2><span class="muted" id="macro-kcal"></span></div>
+    <div class="chart-box"><canvas id="macro-chart" role="img" aria-label="Macro split doughnut chart"></canvas></div>
+  </section>
+</div>
+
+<div class="grid cols-3" style="margin-bottom:16px">
+  <section class="card">
+    <div class="card-head"><h2>Body weight</h2><span class="muted">90 days</span></div>
+    <div class="chart-box"><canvas id="weight-chart" role="img" aria-label="Body weight line chart"></canvas></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Gym attendance</h2><span class="muted">visits per week</span></div>
+    <div class="chart-box"><canvas id="attendance-chart" role="img" aria-label="Weekly gym visits bar chart"></canvas></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Calories</h2><span class="muted">last 7 days</span></div>
+    <div class="chart-box"><canvas id="calorie-chart" role="img" aria-label="Daily calories bar chart against goal"></canvas></div>
+  </section>
+</div>
+
+<div class="grid cols-2">
+  <section class="card">
+    <div class="card-head"><h2>Latest personal records</h2><a class="btn btn-sm btn-ghost" href="{{ url_for('pages.records') }}">All records</a></div>
+    <div class="list" id="recent-prs"></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Recent workouts</h2></div>
+    <div class="list" id="recent-workouts"></div>
+  </section>
+</div>
+
+<dialog id="workout-dialog"><form class="dialog-body" id="workout-form" novalidate>
+  <div class="dialog-head"><h2>Log workout</h2><button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">&times;</button></div>
+  <div class="field"><label for="w-name">Name</label><input id="w-name" name="name" placeholder="Push day" required maxlength="120"></div>
+  <div class="row">
+    <div class="field"><label for="w-type">Type</label><select id="w-type" name="workout_type"><option>Strength</option><option>Cardio</option><option>HIIT</option><option>Mobility</option><option>Sport</option><option>Other</option></select></div>
+    <div class="field"><label for="w-date">Date</label><input id="w-date" name="performed_on" type="date" required></div>
+  </div>
+  <div class="row">
+    <div class="field"><label for="w-dur">Duration (min)</label><input id="w-dur" name="duration_min" type="number" min="1" max="600" required></div>
+    <div class="field"><label for="w-cal">Calories burned</label><input id="w-cal" name="calories_burned" type="number" min="0" max="5000"></div>
+  </div>
+  <div class="field"><label for="w-notes">Notes</label><textarea id="w-notes" name="notes" maxlength="500"></textarea></div>
+  <p class="error-text" role="alert"></p>
+  <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary" type="submit">Save workout</button></div>
+</form></dialog>
+
+<dialog id="weight-dialog"><form class="dialog-body" id="weight-form" novalidate>
+  <div class="dialog-head"><h2>Log body weight</h2><button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">&times;</button></div>
+  <div class="row">
+    <div class="field"><label for="bw">Weight (kg)</label><input id="bw" name="weight_kg" type="number" step="0.1" min="20" max="400" required></div>
+    <div class="field"><label for="bw-date">Date</label><input id="bw-date" name="logged_on" type="date" required></div>
+  </div>
+  <p class="error-text" role="alert"></p>
+  <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary" type="submit">Save</button></div>
+</form></dialog>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

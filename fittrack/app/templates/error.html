@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ code }}{% endblock %}
+{% set body %}
+<div class="empty" style="padding:96px 16px">
+  <h1 style="font-size:4rem;color:var(--accent)">{{ code }}</h1>
+  <p>{{ message }}</p>
+  <a class="btn btn-primary" href="/">Back home</a>
+</div>
+{% endset %}
+{% block content %}{{ body }}{% endblock %}
+{% block bare %}<div style="min-height:100vh;display:grid;place-items:center">{{ body }}</div>{% endblock %}

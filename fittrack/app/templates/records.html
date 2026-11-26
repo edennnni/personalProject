@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Personal records{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Personal records</h1><p>Estimated 1RM uses the Epley formula: weight × (1 + reps / 30).</p></div>
+  <div class="actions"><button class="btn btn-primary" data-open="lift-dialog" type="button">Log a lift</button></div>
+</div>
+
+<section class="grid stats" id="summary"></section>
+<div class="pr-grid" id="pr-grid"></div>
+
+<section class="card" style="margin-bottom:16px">
+  <div class="card-head">
+    <h2>Progress</h2>
+    <div><label class="sr-only" for="progress-select">Exercise</label><select id="progress-select" style="min-width:220px"></select></div>
+  </div>
+  <div class="chart-box tall"><canvas id="progress-chart" role="img" aria-label="Estimated one rep max over time"></canvas></div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Lift history</h2></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Date</th><th>Exercise</th><th>Weight</th><th>Reps</th><th>Est. 1RM</th><th></th></tr></thead>
+    <tbody id="log"></tbody>
+  </table></div>
+</section>
+
+<dialog id="lift-dialog"><form class="dialog-body" id="lift-form" novalidate>
+  <div class="dialog-head"><h2>Log a lift</h2><button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">&times;</button></div>
+  <div class="field"><label for="l-ex">Exercise</label><select id="l-ex" name="exercise_id" required></select></div>
+  <div class="row">
+    <div class="field"><label for="l-w">Weight (kg)</label><input id="l-w" name="weight_kg" type="number" step="0.5" min="0" max="1500" required></div>
+    <div class="field"><label for="l-r">Reps</label><input id="l-r" name="reps" type="number" min="1" max="100" required></div>
+    <div class="field"><label for="l-d">Date</label><input id="l-d" name="achieved_on" type="date" required></div>
+  </div>
+  <div class="field"><label for="l-n">Notes</label><input id="l-n" name="notes" maxlength="300"></div>
+  <p class="error-text" role="alert"></p>
+  <div class="dialog-foot"><button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary" type="submit">Save lift</button></div>
+</form></dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const { api, esc, fmtDay, bindForm, toast, isoDay } = FT;
+  let chart, exercises = [];
+  const sel = document.getElementById("progress-select");
+
+  async function loadRecords() {
+    const d = await api("/api/records");
+    document.getElementById("summary").innerHTML = [
+      ["Lifts logged", d.summary.total], ["Personal records", d.summary.prs], ["Total volume", Math.round(d.summary.volume).toLocaleString() + " kg"],
+    ].map(([l, v]) => `<article class="card stat"><div class="label">${l}</div><div class="value num">${v}</div></article>`).join("");
+    document.getElementById("pr-grid").innerHTML = d.records.length ? d.records.map((r) => `
+      <article class="card pr-card"><div class="muted" style="font-size:.8rem">${esc(r.muscle_group)}</div><h3>${esc(r.exercise)}</h3>
+      <div class="big num">${r.weight_kg}<small> kg × ${r.reps}</small></div>
+      <div class="muted num">Est. 1RM ${r.est_1rm} kg · ${fmtDay(r.achieved_on, { month: "short", day: "numeric", year: "numeric" })}</div></article>`).join("")
+      : `<p class="empty card" style="grid-column:1/-1">No lifts logged yet. Add your first one to start tracking PRs.</p>`;
+    if (d.records.length && !sel.dataset.touched) { sel.value = d.records[0].exercise_id; loadProgress(); }
+  }
+
+  async function loadLog() {
+    const d = await api("/api/records/log?limit=40");
+    document.getElementById("log").innerHTML = d.lifts.length ? d.lifts.map((l) => `
+      <tr><td>${fmtDay(l.achieved_on)}</td><td>${esc(l.exercise)} ${l.is_pr ? '<span class="badge pr">PR</span>' : ""}</td>
+      <td class="num">${l.weight_kg} kg</td><td class="num">${l.reps}</td><td class="num">${l.est_1rm} kg</td>
+      <td style="text-align:right"><button class="btn btn-ghost btn-sm" data-del="${l.id}" aria-label="Delete lift">Delete</button></td></tr>`).join("")
+      : `<tr><td colspan="6" class="empty">Nothing logged yet.</td></tr>`;
+  }
+
+  async function loadProgress() {
+    if (!sel.value) return;
+    const d = await api("/api/records/progress?exercise_id=" + sel.value);
+    chart?.destroy();
+    chart = new Chart(document.getElementById("progress-chart"), {
+      type: "line",
+      data: {
+        labels: d.labels.map((l) => fmtDay(l)),
+        datasets: [
+          { label: "Est. 1RM", data: d.est_1rm, borderColor: "#c8ff3d", backgroundColor: "rgba(200,255,61,.1)", fill: true, tension: 0.3, pointRadius: 3 },
+          { label: "Top weight", data: d.weight, borderColor: "#5eb1ff", tension: 0.3, pointRadius: 2, borderDash: [4, 4] },
+        ],
+      },
+      options: { plugins: { legend: { display: true, position: "bottom", labels: { usePointStyle: true } } }, scales: { y: { grace: "8%", grid: { color: "#20242c" }, title: { display: true, text: "kg" } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } } } },
+    });
+  }
+
+  async function init() {
+    const d = await api("/api/exercises");
+    exercises = d.exercises;
+    const options = exercises.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join("");
+    document.getElementById("l-ex").innerHTML = options;
+    sel.innerHTML = options;
+    const wanted = new URLSearchParams(location.search).get("exercise");
+    if (wanted) {
+      document.getElementById("l-ex").value = wanted;
+      sel.value = wanted; sel.dataset.touched = "1";
+      loadProgress();
+      document.getElementById("lift-dialog").showModal();
+    }
+    await Promise.all([loadRecords(), loadLog()]);
+  }
+
+  sel.addEventListener("change", () => { sel.dataset.touched = "1"; loadProgress(); });
+  document.getElementById("l-d").value = isoDay();
+
+  bindForm(document.getElementById("lift-form"), async (data) => {
+    const res = await api("/api/records", { method: "POST", body: data });
+    document.getElementById("lift-dialog").close();
+    toast(res.is_pr ? `New PR! Est. 1RM ${res.est_1rm} kg${res.improvement ? ` (+${res.improvement} kg)` : ""}` : `Logged. Est. 1RM ${res.est_1rm} kg`);
+    sel.value = data.exercise_id; sel.dataset.touched = "1";
+    await Promise.all([loadRecords(), loadLog(), loadProgress()]);
+  });
+
+  document.getElementById("log").addEventListener("click", async (e) => {
+    const id = e.target.closest("[data-del]")?.dataset.del;
+    if (!id || !confirm("Delete this lift? PR flags will be recalculated.")) return;
+    await api(`/api/records/${id}`, { method: "DELETE" });
+    toast("Lift deleted");
+    await Promise.all([loadRecords(), loadLog(), loadProgress()]);
+  });
+
+  init().catch((e) => toast(e.message, "error"));
+})();
+</script>
+{% endblock %}

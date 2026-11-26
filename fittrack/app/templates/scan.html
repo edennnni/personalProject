@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Check-in{% endblock %}
+{% block content %}
+<section class="card result-card" style="max-width:480px;margin:40px auto" aria-live="polite">
+  <div class="result-icon" id="icon"></div>
+  <h1 id="headline">Checking you in...</h1>
+  <p class="muted" id="detail" style="margin:8px 0 24px"></p>
+  <div class="actions" style="justify-content:center">
+    <a class="btn btn-primary" href="{{ url_for('pages.checkin') }}">View my sessions</a>
+    <a class="btn" href="{{ url_for('pages.dashboard') }}">Dashboard</a>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  const token = {{ token|tojson }};
+  const { api, fmtMinutes, fmtTime } = FT;
+  const ok = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>';
+  const bad = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const set = (good, head, detail) => {
+    document.getElementById("icon").className = "result-icon" + (good ? "" : " bad");
+    document.getElementById("icon").innerHTML = good ? ok : bad;
+    document.getElementById("headline").textContent = head;
+    document.getElementById("detail").textContent = detail;
+  };
+  if (!token) return set(false, "No QR code found", "Open this page by scanning the code on the front desk screen.");
+  try {
+    const r = await api("/api/checkin/scan", { method: "POST", body: { token } });
+    history.replaceState(null, "", "/scan");
+    if (r.result.action === "clock_in") set(true, "You're clocked in", `Started at ${fmtTime(r.result.at + (r.result.at.endsWith("Z") ? "" : "Z"))}. Enjoy your workout!`);
+    else set(true, "You're clocked out", `Session length: ${fmtMinutes(r.result.minutes)}. See you next time!`);
+  } catch (e) {
+    set(false, "Couldn't check you in", e.message);
+  }
+})();
+</script>
+{% endblock %}
